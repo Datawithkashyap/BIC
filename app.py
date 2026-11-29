@@ -60,10 +60,10 @@ df = tables[active_table]
 audit_log = audit_logs[active_table]
 schema = get_multi_schema(tables)
 
-st.sidebar.metric("Active Rows Ã— Columns", f"{df.shape[0]} Ã— {df.shape[1]}")
+st.sidebar.metric("Active Rows x Columns", f"{df.shape[0]} x {df.shape[1]}")
 with st.sidebar.expander("Cleaning & Outlier Audit Log"):
     for msg in audit_log:
-        st.write(f"â€¢ {msg}")
+        st.write(f"- {msg}")
 st.sidebar.code(schema)
 
 if "chat_history" not in st.session_state:
