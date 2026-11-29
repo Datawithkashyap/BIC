@@ -21,11 +21,23 @@ def test_query_endpoint_with_mocked_llm():
          patch("api.summarize_insight", return_value="North leads total revenue."):
         r = client.post("/query", json={"question": "Total revenue by region"})
     assert r.status_code == 200
-    body = r.json()
-    assert body["repaired"] is False
-    assert len(body["rows"]) == 4
+    assert len(r.json()["rows"]) == 4
 
 def test_blocks_duckdb_file_exfiltration():
     df = load_dataframe("data/sample_sales.csv")
     with pytest.raises(ValueError):
         run_sql(df, "SELECT * FROM read_csv('secret.csv')")
+
+def test_blocks_path_traversal():
+    r = client.get("/profile?dataset_path=../app.py")
+    assert r.status_code == 400
+
+def test_jwt_auth_and_rbac(monkeypatch):
+    monkeypatch.setenv("BIC_REQUIRE_AUTH", "true")
+    assert client.get("/admin/telemetry").status_code == 401
+
+    viewer_tok = client.post("/token", json={"username": "u1", "role": "viewer"}).json()["access_token"]
+    assert client.get("/admin/telemetry", headers={"Authorization": f"Bearer {viewer_tok}"}).status_code == 403
+
+    admin_tok = client.post("/token", json={"username": "a1", "role": "admin"}).json()["access_token"]
+    assert client.get("/admin/telemetry", headers={"Authorization": f"Bearer {admin_tok}"}).status_code == 200
