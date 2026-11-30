@@ -62,7 +62,7 @@ def _ask_llm(prompt: str) -> str:
 
     if gemini_key and not use_local:
         preferred = _get_secret("GEMINI_MODEL", "gemini-2.5-flash")
-        candidates = [preferred] + [m for m in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest") if m != preferred]
+        candidates = [preferred] + [m for m in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-flash-latest") if m != preferred]
         last_err = None
         for model_name in candidates:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
@@ -126,3 +126,137 @@ def summarize_insight(question: str, df_preview: str) -> str:
     )
     return _ask_llm(prompt).strip()
 
+
+import httpx
+
+async def _async_ask_llm(prompt: str) -> str:
+    gemini_key = _get_secret("GEMINI_API_KEY")
+    groq_key = _get_secret("GROQ_API_KEY")
+    use_local = _get_secret("USE_LOCAL_ONLY", "false").lower() == "true"
+    errors = []
+
+    async with httpx.AsyncClient() as client:
+        if gemini_key and not use_local:
+            preferred = _get_secret("GEMINI_MODEL", "gemini-2.5-flash")
+            candidates = [preferred] + [m for m in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash") if m != preferred]
+            for model_name in candidates:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                try:
+                    r = await client.post(
+                        url,
+                        headers={"x-goog-api-key": gemini_key},
+                        json={"contents": [{"parts": [{"text": prompt}]}]},
+                        timeout=20.0,
+                    )
+                    r.raise_for_status()
+                    return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                except Exception as err:
+                    errors.append(f"{model_name}: {err}")
+
+        if groq_key and not use_local:
+            try:
+                r = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {groq_key}"},
+                    json={"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}], "temperature": 0.1},
+                    timeout=30.0,
+                )
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"]
+            except Exception as err:
+                errors.append(f"groq: {err}")
+
+    return _call_ollama(prompt)
+
+async def async_generate_sql(question: str, schema: str, history: list[dict] | None = None) -> str:
+    ctx = ""
+    if history:
+        ctx = "Previous conversation:\n" + "\n".join(f"- Q: {h['question']} | SQL: {h.get('sql', '')}" for h in history[-3:]) + "\n\n"
+    prompt = (
+        f"You are a DuckDB SQL expert. Available schema:\n{schema}\n\n{ctx}"
+        f"Write ONE valid DuckDB SELECT query to answer: {question}\n"
+        "Return ONLY the SQL query inside ```sql ... ``` with no explanation."
+    )
+    return _extract_sql(await _async_ask_llm(prompt))
+
+async def async_repair_sql(question: str, schema: str, bad_sql: str, error_msg: str) -> str:
+    prompt = (
+        f"Fix this DuckDB SQL query.\nSchema:\n{schema}\n"
+        f"Question: {question}\nBroken SQL: {bad_sql}\nError: {error_msg}\n"
+        "Return ONLY the corrected SQL inside ```sql ... ```."
+    )
+    return _extract_sql(await _async_ask_llm(prompt))
+
+async def async_summarize_insight(question: str, df_preview: str) -> str:
+    prompt = (
+        f"User question: {question}\nSQL query result:\n{df_preview}\n\n"
+        "Give a concise 2-3 sentence business insight with exact numbers from the result."
+    )
+    return (await _async_ask_llm(prompt)).strip()
+
+import httpx
+
+async def _async_ask_llm(prompt: str) -> str:
+    gemini_key = _get_secret("GEMINI_API_KEY")
+    groq_key = _get_secret("GROQ_API_KEY")
+    use_local = _get_secret("USE_LOCAL_ONLY", "false").lower() == "true"
+    errors = []
+
+    async with httpx.AsyncClient() as client:
+        if gemini_key and not use_local:
+            preferred = _get_secret("GEMINI_MODEL", "gemini-2.5-flash")
+            candidates = [preferred] + [m for m in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash") if m != preferred]
+            for model_name in candidates:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                try:
+                    r = await client.post(
+                        url,
+                        headers={"x-goog-api-key": gemini_key},
+                        json={"contents": [{"parts": [{"text": prompt}]}]},
+                        timeout=20.0,
+                    )
+                    r.raise_for_status()
+                    return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                except Exception as err:
+                    errors.append(f"{model_name}: {err}")
+
+        if groq_key and not use_local:
+            try:
+                r = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {groq_key}"},
+                    json={"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}], "temperature": 0.1},
+                    timeout=30.0,
+                )
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"]
+            except Exception as err:
+                errors.append(f"groq: {err}")
+
+    return _call_ollama(prompt)
+
+async def async_generate_sql(question: str, schema: str, history: list[dict] | None = None) -> str:
+    ctx = ""
+    if history:
+        ctx = "Previous conversation:\n" + "\n".join(f"- Q: {h['question']} | SQL: {h.get('sql', '')}" for h in history[-3:]) + "\n\n"
+    prompt = (
+        f"You are a DuckDB SQL expert. Available schema:\n{schema}\n\n{ctx}"
+        f"Write ONE valid DuckDB SELECT query to answer: {question}\n"
+        "Return ONLY the SQL query inside ```sql ... ``` with no explanation."
+    )
+    return _extract_sql(await _async_ask_llm(prompt))
+
+async def async_repair_sql(question: str, schema: str, bad_sql: str, error_msg: str) -> str:
+    prompt = (
+        f"Fix this DuckDB SQL query.\nSchema:\n{schema}\n"
+        f"Question: {question}\nBroken SQL: {bad_sql}\nError: {error_msg}\n"
+        "Return ONLY the corrected SQL inside ```sql ... ```."
+    )
+    return _extract_sql(await _async_ask_llm(prompt))
+
+async def async_summarize_insight(question: str, df_preview: str) -> str:
+    prompt = (
+        f"User question: {question}\nSQL query result:\n{df_preview}\n\n"
+        "Give a concise 2-3 sentence business insight with exact numbers from the result."
+    )
+    return (await _async_ask_llm(prompt)).strip()

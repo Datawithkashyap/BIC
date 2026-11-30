@@ -1,4 +1,13 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bic
+      POSTGRES_PASSWORD: bic_password
+      POSTGRES_DB: bic_db
+    volumes:
+      - bic_pgdata:/var/lib/postgresql/data
+
   api:
     build: .
     command: uvicorn api:app --host 0.0.0.0 --port 8000
@@ -6,6 +15,10 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    volumes:
+      - bic_appdata:/app/data
+    depends_on:
+      - postgres
 
   ui:
     build: .
@@ -14,5 +27,11 @@ services:
       - "8501:8501"
     env_file:
       - .env
+    volumes:
+      - bic_appdata:/app/data
     depends_on:
       - api
+
+volumes:
+  bic_pgdata:
+  bic_appdata:

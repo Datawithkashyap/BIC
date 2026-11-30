@@ -25,3 +25,4 @@ uvicorn
 slowapi
 pyjwt
 
+httpx2==2.16.2

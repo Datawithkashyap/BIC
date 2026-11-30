@@ -1,4 +1,4 @@
-import os
+﻿import os
 from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi import Depends, HTTPException
@@ -7,7 +7,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 _BEARER = HTTPBearer(auto_error=False)
 
 def _secret() -> str:
-    return os.getenv("BIC_JWT_SECRET", "bic-dev-secret-change-in-prod")
+    secret = os.getenv("BIC_JWT_SECRET", "bic-dev-secret-change-in-prod-min-32-bytes!!")
+    if len(secret.encode("utf-8")) < 32:
+        raise ValueError("BIC_JWT_SECRET must be at least 32 bytes")
+    return secret
 
 def create_access_token(username: str, role: str = "viewer", minutes: int = 60) -> str:
     payload = {

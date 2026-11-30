@@ -1,4 +1,4 @@
-import os
+﻿import os
 import time
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -8,7 +8,8 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from core.auth import create_access_token, require_role
 from core.sql_engine import load_dataframe, get_schema_summary, run_sql
-from core.llm_copilot import generate_sql, repair_sql, summarize_insight
+from core.llm_copilot import async_generate_sql, async_repair_sql, async_summarize_insight
+from core.storage import get_recent_queries, save_query_record
 from core.analyst_workbench import profile_dataset
 from core.telemetry import get_telemetry_summary, log_query_event
 
@@ -48,23 +49,25 @@ def issue_token(req: TokenRequest):
 
 @app.post("/query")
 @limiter.limit("30/minute")
-def query_data(request: Request, req: QueryRequest, user: dict = Depends(require_role("admin", "viewer"))):
+async def query_data(request: Request, req: QueryRequest, user: dict = Depends(require_role("admin", "viewer"))):
     t0 = time.perf_counter()
     repaired = False
     try:
         safe_path = _safe_data_path(req.dataset_path)
         df = load_dataframe(safe_path)
         schema = get_schema_summary(df)
-        sql = generate_sql(req.question, schema)
+        sql = await async_generate_sql(req.question, schema)
         try:
             res = run_sql(df, sql)
         except Exception as err:
             repaired = True
-            sql = repair_sql(req.question, schema, sql, str(err))
+            sql = await async_repair_sql(req.question, schema, sql, str(err))
             res = run_sql(df, sql)
-        insight = summarize_insight(req.question, res.head(15).to_string(index=False))
+        insight = await async_summarize_insight(req.question, res.head(15).to_string(index=False))
         dt = round(time.perf_counter() - t0, 3)
         log_query_event(req.question, dt, repaired, True)
+        save_query_record(req.question, sql, dt, repaired)
+        save_query_record(req.question, sql, dt, repaired)
         return {
             "question": req.question,
             "sql": sql,
@@ -91,3 +94,7 @@ def profile(request: Request, dataset_path: str = "data/sample_sales.csv", user:
 @app.get("/admin/telemetry")
 def admin_telemetry(user: dict = Depends(require_role("admin"))):
     return get_telemetry_summary()
+@app.get("/history")
+def history(user: dict = Depends(require_role("admin", "viewer"))):
+    return {"items": get_recent_queries()}
+

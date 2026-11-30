@@ -1,4 +1,4 @@
-from unittest.mock import patch
+﻿from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 import pytest
 from api import app
@@ -17,8 +17,8 @@ def test_profile_endpoint():
     assert r.json()["rows"] > 0
 
 def test_query_endpoint_with_mocked_llm():
-    with patch("api.generate_sql", return_value="SELECT region, SUM(revenue) AS rev FROM data GROUP BY region"), \
-         patch("api.summarize_insight", return_value="North leads total revenue."):
+    with patch("api.async_generate_sql", new_callable=AsyncMock, return_value="SELECT region, SUM(revenue) AS rev FROM data GROUP BY region"), \
+         patch("api.async_summarize_insight", new_callable=AsyncMock, return_value="North leads total revenue."):
         r = client.post("/query", json={"question": "Total revenue by region"})
     assert r.status_code == 200
     assert len(r.json()["rows"]) == 4
@@ -41,3 +41,13 @@ def test_jwt_auth_and_rbac(monkeypatch):
 
     admin_tok = client.post("/token", json={"username": "a1", "role": "admin"}).json()["access_token"]
     assert client.get("/admin/telemetry", headers={"Authorization": f"Bearer {admin_tok}"}).status_code == 200
+def test_history_endpoint():
+    assert client.get("/history").status_code == 200
+
+def test_jwt_secret_minimum_length_guard(monkeypatch):
+    import pytest
+    from core.auth import create_access_token
+
+    monkeypatch.setenv("BIC_JWT_SECRET", "too-short-secret")
+    with pytest.raises(ValueError, match="at least 32 bytes"):
+        create_access_token("alice")
