@@ -1,4 +1,4 @@
-﻿import os
+import os
 import time
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request

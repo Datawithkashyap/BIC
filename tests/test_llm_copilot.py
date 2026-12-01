@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import sys
 import types
 from unittest.mock import MagicMock, AsyncMock, patch

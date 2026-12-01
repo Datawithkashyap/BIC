@@ -2,7 +2,7 @@ name: Keep BIC Awake
 
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "0 */4 * * *"
   workflow_dispatch:
 
 jobs:
@@ -16,16 +16,18 @@ jobs:
           python - << 'EOF'
           from playwright.sync_api import sync_playwright
 
-          APP_URL = "https://kashyap-bic.streamlit.app"
+          APP_URL = "YOUR_EXACT_APP_URL"
 
           with sync_playwright() as p:
               browser = p.chromium.launch(headless=True)
               page = browser.new_page()
-              page.goto(APP_URL, timeout=60000)
-              page.wait_for_timeout(5000)
+              page.goto(APP_URL, wait_until="domcontentloaded", timeout=60000)
+              page.wait_for_timeout(15000)
               wake_btn = page.get_by_role("button", name="Yes, get this app back up!")
               if wake_btn.count() > 0:
+                  print("App was sleeping - clicking wake button...")
                   wake_btn.first.click()
-                  page.wait_for_timeout(30000)
+                  page.wait_for_timeout(45000)
+              print("Final page title:", page.title())
               browser.close()
           EOF

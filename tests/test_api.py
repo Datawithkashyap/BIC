@@ -1,4 +1,4 @@
-﻿from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 import pytest
 from api import app
