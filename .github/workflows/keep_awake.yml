@@ -2,34 +2,55 @@ name: Keep BIC Awake
 
 on:
   schedule:
-    - cron: "0 */3 * * *"
-  workflow_dispatch:
+    - cron: "0 */6 * * *" # Runs every 6 hours (under Streamlit's 12h limit)
+  workflow_dispatch:      # Allows manual testing from the Actions tab
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+
     steps:
-      - name: Wake Streamlit App
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Playwright and Chromium
         run: |
+          python -m pip install --upgrade pip
           pip install playwright
           playwright install chromium
+
+      - name: Wake and keep Streamlit app alive
+        env:
+          APP_URL: ${{ secrets.STREAMLIT_APP_URL }}
+        run: |
           python - << 'EOF'
+          import os, sys, time
           from playwright.sync_api import sync_playwright
 
-          APP_URL = "YOUR_EXACT_APP_URL"
+          url = os.environ.get("APP_URL", "").strip()
+          if not url:
+              print("ERROR: STREAMLIT_APP_URL secret is missing or empty.")
+              sys.exit(1)
 
           with sync_playwright() as p:
               browser = p.chromium.launch(headless=True)
               page = browser.new_page()
-              page.goto(APP_URL, wait_until="networkidle", timeout=60000)
-              page.wait_for_timeout(10000)
-              for target in [page] + page.frames:
-                  btn = target.get_by_role("button", name="Yes, get this app back up!")
-                  if btn.count() > 0:
-                      print("Waking sleeping app...")
-                      btn.first.click()
-                      page.wait_for_timeout(45000)
-                      break
-              print("Page title:", page.title())
+              page.goto(url, wait_until="domcontentloaded", timeout=60000)
+              page.wait_for_timeout(8000)
+
+              # If the app is sleeping, click the wake-up button
+              wake_btn = page.locator("button:has-text('Yes, get this app back up!')")
+              if wake_btn.count() > 0:
+                  print("App was sleeping. Clicking wake-up button...")
+                  wake_btn.first.click()
+                  page.wait_for_selector("div[data-testid='stAppViewContainer'], iframe", timeout=120000)
+                  page.wait_for_timeout(5000)
+                  print("App woken up successfully.")
+              else:
+                  print("App is already awake and WebSocket session initialized.")
+
               browser.close()
           EOF
